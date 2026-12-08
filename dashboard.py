@@ -36,46 +36,52 @@ if worker_error:
         "Could not retrieve live worker status. "
         "Make sure the coordinator and its status server are running."
     )
+
 else:
-    workers = worker_data.get("workers", [])
+    workers = sorted(
+        worker_data.get("workers", []),
+        key=lambda worker: str(worker["worker_id"])
+    )
+
+    st.metric("Connected workers", len(workers))
 
     if not workers:
         st.info("No workers are currently connected.")
 
-    worker_columns = st.columns(2)
+    else:
+        WORKERS_PER_ROW = 4
 
-    for index, worker_id in enumerate(["001", "002"]):
-        worker = next(
-            (
-                item for item in workers
-                if str(item.get("worker_id")) == worker_id
-            ),
-            None
-        )
+        for start in range(0, len(workers), WORKERS_PER_ROW):
 
-        with worker_columns[index]:
-            st.markdown(f"### Worker {worker_id}")
+            group = workers[start:start + WORKERS_PER_ROW]
+            columns = st.columns(WORKERS_PER_ROW)
 
-            if worker is None:
-                st.error("DISCONNECTED")
-            else:
-                state = worker.get("state", "UNKNOWN")
+            for column, worker in zip(columns, group):
 
-                if state == "READY":
-                    st.success("READY")
-                elif state == "BUSY":
-                    st.warning("BUSY")
-                else:
-                    st.info(state)
+                with column:
+                    worker_id = worker["worker_id"]
+                    state = worker.get("state", "UNKNOWN")
 
-                st.write(
-                    "**Current task:**",
-                    worker.get("current_task") or "None"
-                )
-                st.metric(
-                    "Tasks completed",
-                    worker.get("completed_tasks", 0)
-                )
+                    st.markdown(f"### Worker {worker_id}")
+
+                    if state == "READY":
+                        st.success("READY")
+
+                    elif state == "BUSY":
+                        st.warning("BUSY")
+
+                    else:
+                        st.info(state)
+
+                    st.write(
+                        "**Current task:**",
+                        worker.get("current_task") or "None"
+                    )
+
+                    st.metric(
+                        "Tasks completed",
+                        worker.get("completed_tasks", 0)
+                    )
 
 def read_json(path):
     if not path.exists():
@@ -169,4 +175,8 @@ else:
     st.info("Benchmark summary is empty or has an unexpected format.")
 
 st.divider()
-st.caption("Read-only view. This dashboard does not start or stop workers, assign tasks, or modify task records. Worker counts come from persisted task records; live READY/BUSY socket state is not exposed yet.")
+st.caption(
+    "Read-only dashboard. Live worker status is retrieved "
+    "from the coordinator's HTTP status endpoint. Task records "
+    "and benchmark results are read from persisted JSON files."
+)
