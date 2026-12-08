@@ -15,6 +15,8 @@ selector = selectors.DefaultSelector()
 STATUS_HOST = "127.0.0.1"
 STATUS_PORT = 8000
 
+persistence_time = 0.0
+persistence_count = 0
 
 class StatusHandler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -73,6 +75,17 @@ last_task_completed_at = None
 with open("task_record.json", "r") as file:
     task_record = json.load(file)
 
+def save_task_record():
+    global persistence_time
+    global persistence_count
+
+    start = time.perf_counter()
+
+    with open("task_record.json", "w") as file:
+        json.dump(task_record, file, indent=4)
+
+    persistence_time += time.perf_counter() - start
+    persistence_count += 1
 
 def recover_tasks_on_startup():
     recovered = 0
@@ -84,8 +97,7 @@ def recover_tasks_on_startup():
             recovered += 1
 
     if recovered:
-        with open("task_record.json", "w") as file:
-            json.dump(task_record, file, indent=4)
+        save_task_record()
 
     print(f"Startup recovery: {recovered} tasks recovered")
 
@@ -98,17 +110,31 @@ def update_worker_state(sock, state):
 def create_sensor_tasks(batch_id, readings):
     batch_id = str(batch_id)
 
-    task_definitions = {
-        f"sensor_{batch_id}_stats": {
-            "process": "temperature_stats",
-            "message": readings,
-        },
-        f"sensor_{batch_id}_anomalies": {
-            "process": "detect_anomalies",
-            "message": readings,
-        },
-    }
+    if batch_id.startswith("occupancy_"):
 
+        task_definitions = {
+            f"sensor_{batch_id}_stats": {
+                "process": "environmental_statistics",
+                "message": readings,
+            },
+            f"sensor_{batch_id}_thresholds": {
+                "process": "environmental_thresholds",
+                "message": readings,
+            },
+        }
+
+    else:
+
+        task_definitions = {
+            f"sensor_{batch_id}_stats": {
+                "process": "temperature_stats",
+                "message": readings,
+            },
+            f"sensor_{batch_id}_anomalies": {
+                "process": "detect_anomalies",
+                "message": readings,
+            },
+        }
     created = 0
 
     for task_id, task_data in task_definitions.items():
@@ -125,10 +151,10 @@ def create_sensor_tasks(batch_id, readings):
         created += 1
 
     if created:
-        with open("task_record.json", "w") as file:
-            json.dump(task_record, file, indent=4)
 
-    print(f"Created {created} analytics tasks for batch {batch_id}")
+        save_task_record()
+
+    # print(f"Created {created} analytics tasks for batch {batch_id}")
 
 
 def assign_task(sock):
@@ -148,12 +174,11 @@ def assign_task(sock):
         worker["current_task"] = task_id
         task_start_times[task_id] = time.monotonic()
 
-        with open("task_record.json", "w") as file:
-            json.dump(task_record, file, indent=4)
+        save_task_record()
 
         queue_task(sock, task_id, task)
 
-        print(f"Assigned task {task_id} to worker {worker['worker_id']}")
+        # print(f"Assigned task {task_id} to worker {worker['worker_id']}")
         return
 
 
@@ -240,15 +265,14 @@ def handle_task_result(sock, result):
             worker_completed_counts.get(worker_id, 0) + 1
         )
 
-        print(f"Task {task_id} duration: {duration:.2f} seconds")
+        # print(f"Task {task_id} duration: {duration:.2f} seconds")
 
-    with open("task_record.json", "w") as file:
-        json.dump(task_record, file, indent=4)
+    save_task_record()
 
     worker["state"] = "READY"
     worker["current_task"] = None
 
-    print(f"Task {task_id} completed by worker {worker_id}")
+    # print(f"Task {task_id} completed by worker {worker_id}")
 
 
 def accept_connection(listener):
@@ -332,8 +356,7 @@ def check_task_timeouts():
             outgoing_buffers.pop(worker_sock, None)
             workers.pop(worker_sock, None)
 
-        with open("task_record.json", "w") as file:
-            json.dump(task_record, file, indent=4)
+        save_task_record()
 
         print(f"Task {task_id} timed out and returned to PENDING")
 
@@ -390,12 +413,24 @@ def maybe_print_final_benchmark():
         print("Average task duration: N/A")
 
     print(f"Worker completions: {worker_completed_counts}")
-    print("=====================================\n")
+    
     average_duration = (
         sum(task_durations) / len(task_durations)
         if task_durations else None
     )
+    print(f"Persistence writes: {persistence_count}")
 
+    print(
+        f"Total persistence time: "
+        f"{persistence_time:.4f} seconds"
+    )
+
+    if persistence_count:
+        print(
+            f"Average persistence time: "
+            f"{persistence_time / persistence_count:.4f} seconds"
+        )
+    print("=====================================\n")
     benchmark_summary = {
         "tasks_completed": completed_task_count,
         "benchmark_duration_seconds": round(elapsed, 3),
@@ -473,8 +508,7 @@ def main():
                                 task["worker_id"] = None
                                 task_start_times.pop(task_id, None)
 
-                                with open("task_record.json", "w") as file:
-                                    json.dump(task_record, file, indent=4)
+                                save_task_record()
 
                                 print(f"Task {task_id} returned to PENDING")
 
