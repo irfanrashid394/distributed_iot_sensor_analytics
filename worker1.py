@@ -3,18 +3,17 @@ import socket
 import json
 import struct
 import time
-
+import os
 
 # =========================
 # CONFIGURATION
 # =========================
 
-WORKER_ID = "001"
-HOST = "127.0.0.1"
-PORT = 5000
+WORKER_ID = os.getenv("WORKER_ID", "001")
+HOST = os.getenv("COORDINATOR_HOST", "127.0.0.1")
+PORT = int(os.getenv("COORDINATOR_PORT", "5000"))
 
-TEST_DELAY = 1
-
+TEST_DELAY = float(os.getenv("TEST_DELAY", "1"))
 
 # =========================
 # MESSAGE CREATION
@@ -37,7 +36,65 @@ def create_task_result(task_id, process, result):
         "message": result,
     }
 
+def environmental_statistics(readings):
 
+    results = {
+        "reading_count": len(readings)
+    }
+
+    for field in ["temperature", "humidity", "light", "co2"]:
+
+        values = [reading[field] for reading in readings]
+
+        results[field] = {
+            "min": round(min(values), 3),
+            "max": round(max(values), 3),
+            "average": round(sum(values) / len(values), 3)
+        }
+
+    occupied = sum(
+        reading["occupancy"] for reading in readings
+    )
+
+    results["occupancy_percentage"] = round(
+        occupied / len(readings) * 100, 2
+    )
+
+    return results
+
+def environmental_thresholds(readings):
+
+    high_temperature = 0
+    low_humidity = 0
+    high_humidity = 0
+    elevated_co2 = 0
+    occupied_high_co2 = 0
+
+    for reading in readings:
+
+        if reading["temperature"] > 26:
+            high_temperature += 1
+
+        if reading["humidity"] < 30:
+            low_humidity += 1
+
+        if reading["humidity"] > 60:
+            high_humidity += 1
+
+        if reading["co2"] > 1000:
+            elevated_co2 += 1
+
+            if reading["occupancy"] == 1:
+                occupied_high_co2 += 1
+
+    return {
+        "reading_count": len(readings),
+        "high_temperature_count": high_temperature,
+        "low_humidity_count": low_humidity,
+        "high_humidity_count": high_humidity,
+        "elevated_co2_count": elevated_co2,
+        "occupied_high_co2_count": occupied_high_co2
+    }
 # =========================
 # NETWORK COMMUNICATION
 # =========================
@@ -138,6 +195,11 @@ def process_task(task):
                 if reading["humidity"] >= 90
             ],
         }
+    elif process == "environmental_statistics":
+        result = environmental_statistics(readings)
+
+    elif process == "environmental_thresholds":
+        result = environmental_thresholds(readings)
 
     else:
         raise ValueError(f"Unsupported process: {process}")
@@ -156,7 +218,7 @@ def handle_task(sock, task):
             f"Unexpected message type: {task.get('type')}"
         )
 
-    print("Worker received:", task)
+    # print("Worker received:", task)
 
     # Temporary delay for testing task assignment and concurrency.
     time.sleep(TEST_DELAY)
@@ -164,7 +226,7 @@ def handle_task(sock, task):
     result = process_task(task)
     send_json(sock, result)
 
-    print(f"Sent result for task {result['task_id']} to coordinator")
+    # print(f"Sent result for task {result['task_id']} to coordinator")
 
 
 # =========================
