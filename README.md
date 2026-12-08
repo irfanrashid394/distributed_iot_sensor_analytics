@@ -1,33 +1,36 @@
-
 # Distributed IoT Sensor Analytics
 
-A Python-based distributed processing system that simulates IoT sensor data and distributes analytics tasks across multiple worker processes using a central coordinator.
+A Python-based distributed processing system that processes synthetic and recorded environmental sensor data and distributes analytics tasks across multiple worker processes using a central coordinator.
 
-The project demonstrates core distributed systems concepts, including TCP communication, task scheduling, concurrent execution, worker failure detection, task recovery, persistent state management, and performance evaluation.
+The project explores core distributed systems concepts, including TCP communication, dynamic task scheduling, concurrent execution, worker failure recovery, persistent state management, scalability and coordinator overhead.
 
 ## Overview
 
-The system simulates sensor readings and distributes analytics tasks across independently running worker processes.
+A central coordinator receives batches of sensor readings, generates independent analytics tasks, assigns them to available workers, tracks execution status, handles worker disconnections and collects completed results.
 
-A central coordinator manages incoming tasks, assigns them to available workers, tracks execution status, handles worker disconnections, and collects completed results.
+The system supports both synthetic sensor simulation and historical environmental data replay.
 
-A Streamlit dashboard provides a read-only view of worker status, task progress, and benchmark results.
+A Streamlit dashboard provides a read-only view of worker status, task progress and benchmark results.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[Sensor Simulator] -->|Sensor batches| B[Coordinator]
+    A[Sensor Simulator] -->|Synthetic batches| B[Coordinator]
+    H[Historical Dataset Replay] -->|Recorded sensor batches| B
 
     B --> C[Task Queue]
     C --> D[Worker 001]
     C --> E[Worker 002]
+    C --> I[Worker N]
 
     D -->|Task results| B
     E -->|Task results| B
+    I -->|Task results| B
 
     B --> F[Persistent Task Records]
     F --> G[Streamlit Dashboard]
+    B -->|Worker status and benchmark data| G
 
     D -. Worker failure .-> B
     B -. Task reassignment .-> E
@@ -37,55 +40,134 @@ flowchart TD
 
 | Component | Responsibility |
 |---|---|
-| Sensor Simulator | Generates simulated sensor readings and submits batches. |
-| Coordinator | Manages worker connections, task scheduling, execution state, results and recovery. |
-| Workers | Execute assigned temperature statistics and anomaly detection tasks. |
+| Sensor Simulator | Generates and submits synthetic sensor readings. |
+| Dataset Replay | Loads and submits recorded environmental sensor readings. |
+| Coordinator | Manages worker connections, task scheduling, execution state, persistence and recovery. |
+| Workers | Execute assigned analytics operations and return results. |
 | Streamlit Dashboard | Displays worker status, task progress and benchmark information. |
 
 ## Key Features
 
 - **Distributed task execution:** Multiple worker processes execute independent analytics tasks concurrently.
 - **TCP communication:** Workers and coordinator exchange JSON messages using four-byte length-prefixed framing.
+- **Dynamic worker registration:** Workers register independently using configurable identifiers.
 - **Task scheduling:** Pending tasks are assigned to registered and available workers.
-- **Worker failure handling:** Unfinished tasks are returned to the pending queue when a worker disconnects.
+- **Worker failure handling:** Unfinished tasks are returned to the pending queue when a worker disconnects or times out.
 - **Recovery:** Persisted unfinished tasks can be recovered following coordinator restart.
-- **Task tracking:** Task records maintain execution status, worker assignment, results and execution duration.
-- **Performance benchmarking:** Compares execution time and throughput between one-worker and two-worker configurations.
+- **Task tracking:** Task records maintain execution status, worker assignment, results and task duration.
+- **Performance benchmarking:** Measures scalability, throughput, workload arrival-rate constraints and persistence overhead.
 - **Live monitoring:** A Streamlit dashboard displays operational state and benchmark results.
 
 ## Analytics Operations
 
-Each sensor batch generates two independent tasks:
+Each sensor batch generates two independent analytics tasks.
 
-**1. Temperature Statistics**
+### Synthetic Sensor Data
 
-Calculates:
+**Temperature Statistics**
+
 - Number of readings
 - Minimum temperature
 - Maximum temperature
 - Average temperature
 
-**2. Anomaly Detection**
+**Anomaly Detection**
 
-Identifies readings meeting either of the configured thresholds:
+Identifies readings meeting either configured threshold:
 
 - Temperature ≥ 40
 - Humidity ≥ 90
 
+### Recorded Environmental Sensor Data
+
+**Environmental Statistics**
+
+- Minimum, maximum and average temperature
+- Minimum, maximum and average humidity
+- Minimum, maximum and average light intensity
+- Minimum, maximum and average CO₂ concentration
+- Occupancy percentage
+
+**Environmental Threshold Analysis**
+
+- High-temperature readings
+- Low- and high-humidity readings
+- Elevated CO₂ readings
+- Elevated CO₂ readings during occupied periods
+
+The configured thresholds are illustrative and are not intended as validated environmental safety standards.
+
 ## Performance Evaluation
 
-A controlled experiment compared one-worker and two-worker execution using 20 analytics tasks and an artificial processing delay of approximately one second per task.
+### Experiment 1 — Workload Arrival Rate
 
-| Metric | One Worker | Two Workers |
-|---|---:|---:|
-| Tasks completed | 20 | 20 |
-| Execution time | 20.242 s | 10.112 s |
-| Throughput | 0.988 tasks/s | 1.978 tasks/s |
-| Average task duration | 1.0068 s | 1.0079 s |
+The initial experiments investigated how sensor batch submission rates affect worker utilization and overall throughput.
 
-The two-worker configuration achieved approximately **2.00× speedup** under the tested workload.
+The results demonstrated that increasing the number of workers does not necessarily improve throughput when incoming work is insufficient to keep them occupied.
 
-The artificial delay makes concurrent execution easier to measure. These results should not be interpreted as a 2× improvement in the underlying analytics calculations alone.
+### Experiment 2 — Worker Scalability
+
+A controlled experiment evaluated one to four workers using 20 analytics tasks and an artificial processing delay of one second per task.
+
+| Workers | Execution Time | Throughput | Speedup |
+|---|---:|---:|---:|
+| 1 | 20.249 s | 0.988 tasks/s | 1.00× |
+| 2 | 10.129 s | 1.975 tasks/s | 2.00× |
+| 3 | 7.086 s | 2.823 tasks/s | 2.86× |
+| 4 | 5.112 s | 3.912 tasks/s | 3.96× |
+
+The four-worker configuration achieved approximately **3.96× speedup**, demonstrating near-linear scaling under the controlled workload.
+
+These results demonstrate concurrent execution under a delay-dominated workload rather than equivalent acceleration of the underlying analytics computations.
+
+### Experiment 3 — Real-World Sensor Data
+
+The system was evaluated using the [UCI Occupancy Detection dataset](https://archive.ics.uci.edu/dataset/357/occupancy-detection), containing recorded temperature, humidity, light, CO₂ and occupancy measurements.
+
+| Parameter | Configuration |
+|---|---:|
+| Sensor readings | 20,560 |
+| Batch size | 500 |
+| Total batches | 42 |
+| Analytics tasks | 84 |
+| Workers | 4 |
+| Artificial processing delay | 0 s |
+| Completed tasks | 84 |
+
+All expected analytics tasks were completed successfully. However, the execution time revealed substantial system overhead, motivating further investigation.
+
+### Experiment 4 — Coordinator Bottleneck Analysis
+
+The coordinator was instrumented to measure the cumulative time spent persisting task records.
+
+| Metric | Result |
+|---|---:|
+| Benchmark duration | 36.783 s |
+| Tasks completed | 84 |
+| Throughput | 2.284 tasks/s |
+| Persistence operations | 210 |
+| Total persistence time | 36.9581 s |
+| Average persistence operation | 176 ms |
+
+**Key finding:** Synchronous full-state JSON persistence was identified as the dominant coordinator bottleneck.
+
+The coordinator repeatedly serializes and rewrites the entire task record whenever task state changes. These operations block the coordinator's network event loop, delaying task assignments and result handling.
+
+Total persistence time slightly exceeds the benchmark duration because the final persistence operation occurs after the recorded benchmark end timestamp.
+
+Incremental database persistence is proposed as a potential architectural improvement but has not been implemented or evaluated.
+
+Detailed experimental methodology, results and limitations are available in [experiments.md](experiments.md).
+
+## Reliability Testing
+
+The project was tested under worker disconnection and coordinator restart scenarios.
+
+The worker-disconnection experiment demonstrated that the coordinator could detect a disconnected worker, return its unfinished task to the pending queue and reassign the task to another available worker.
+
+A separate startup test demonstrated recovery of persisted unfinished work following coordinator restart.
+
+Supporting screenshots and implementation details are available in the technical documentation.
 
 ## Technologies Used
 
@@ -96,6 +178,7 @@ The artificial delay makes concurrent execution easier to measure. These results
 - Selectors for coordinator-side network event handling
 - Streamlit for dashboard visualisation
 - File-based JSON persistence
+- Linux
 
 ## Project Structure
 
@@ -105,13 +188,15 @@ distributed-iot-sensor-analytics/
 ├── coordinator.py
 ├── worker.py
 ├── sensor_simulator.py
+├── dataset_replay.py
 ├── dashboard.py
+├── requirements.txt
 │
-├── task_record.json
-├── worker_state.json
-├── benchmark_summary.json
+├── datasets/
+│   └── occupancy/
 │
 ├── README.md
+├── experiments.md
 │
 ├── docs/
 │   └── project_documentation.pdf
@@ -124,46 +209,89 @@ distributed-iot-sensor-analytics/
     └── benchmark_results.png
 ```
 
-The JSON files are runtime state and benchmark artefacts; their exact presence depends on the current execution and persistence configuration.
+Runtime files such as `task_record.json` and `benchmark_summary.json` store task state and benchmark results.
 
 ## Running the Project
 
 ### Prerequisites
 
 - Python 3
-- Streamlit (for the dashboard)
+- Linux or a compatible development environment
+
+The coordinator, workers and sensor scripts use Python's standard library.
+
+Dashboard dependencies can be installed using:
+
+```bash
+python -m pip install -r requirements.txt
+```
 
 ### 1. Start the Coordinator
 
 Open a terminal in the project directory:
 
 ```bash
-python coordinator.py
+echo '{}' > task_record.json
+rm -f benchmark_summary.json
+python3 coordinator.py
 ```
+
+Resetting the task record removes previous execution state. Back up existing results if required. Do not reset the task record when testing startup recovery.
 
 ### 2. Start the Workers
 
-Open separate terminals and start the workers:
+In a separate terminal:
 
 ```bash
-python worker.py
+for i in 001 002 003 004; do
+    WORKER_ID=$i TEST_DELAY=1 python3 worker.py &
+done
+wait
 ```
 
-For a second worker, use the configured second-worker instance with its own worker identifier.
+The number of workers can be adjusted by modifying the list of worker identifiers.
 
-### 3. Start the Sensor Simulator
+### 3. Run the Synthetic Workload
 
 In another terminal:
 
 ```bash
-python sensor_simulator.py
+BATCH_INTERVAL=0 MAX_BATCHES=10 BATCH_SIZE=20 python3 sensor_simulator.py
 ```
 
-The simulator generates sensor batches and submits them to the coordinator.
+This submits 200 synthetic sensor readings and generates 20 analytics tasks.
 
-### 4. Open the Dashboard
+### 4. Run the Recorded Dataset Workload
 
-Run:
+Download the [UCI Occupancy Detection dataset](https://archive.ics.uci.edu/dataset/357/occupancy-detection).
+
+Place the extracted files in:
+
+```text
+datasets/occupancy/
+├── datatraining.txt
+├── datatest.txt
+└── datatest2.txt
+```
+
+Stop previous processes and restart the coordinator with an empty task record.
+
+Start workers without artificial processing delays:
+
+```bash
+for i in 001 002 003 004; do
+    WORKER_ID=$i TEST_DELAY=0 python3 worker.py &
+done
+wait
+```
+
+Run the dataset replay script:
+
+```bash
+python3 dataset_replay.py
+```
+
+### 5. Open the Dashboard (Optional)
 
 ```bash
 streamlit run dashboard.py
@@ -171,28 +299,24 @@ streamlit run dashboard.py
 
 The dashboard displays worker availability, task execution progress, completed tasks and benchmark information.
 
-## Reliability Testing
+Keep the dashboard closed during controlled performance benchmarks to avoid introducing additional file-reading overhead.
 
-The project was tested under worker disconnection and coordinator restart scenarios.
+## Limitations and Future Work
 
-The worker-disconnection experiment demonstrated that the coordinator could detect a disconnected worker, return its unfinished task to the pending queue, and reassign the task to another available worker.
-
-A separate startup test demonstrated recovery of persisted unfinished work following coordinator restart.
-
-## Limitations
-
-- The implementation is tested in a local environment using independent worker processes.
-- The performance benchmark uses an artificial processing delay.
-- The benchmark uses a relatively small workload of 20 tasks.
-- The dashboard is read-only and intended for local monitoring.
-- The project does not claim production-scale performance or multi-machine deployment.
+- All experiments were conducted using independent processes on a single machine with loopback TCP communication.
+- Synthetic scalability results depend on artificial processing delays.
+- Real-world data is replayed from historical recordings rather than collected from live physical sensors.
+- Synchronous JSON persistence introduces substantial coordinator overhead.
+- Incremental database persistence remains a proposed optimization.
+- A performance advantage over direct sequential analytics has not been established.
+- Experiments do not evaluate physical network latency, bandwidth constraints or production-scale workloads.
+- Further repeated trials are required to establish statistical consistency.
 
 ## Project Documentation
 
-The accompanying technical report contains detailed explanations of the system architecture, communication protocol, task lifecycle, reliability testing, performance evaluation, limitations and supporting screenshots.
-
-See `docs/project_documentation.pdf`.
+- [Experimental Evaluation](experiments.md) — Experimental configurations, benchmark results, bottleneck analysis and interpretation.
+- [Technical Documentation](project_documentation.pdf) — System architecture, communication protocol, task lifecycle, reliability testing and supporting screenshots.
 
 ## Purpose
 
-This project was developed to explore practical distributed systems concepts through the implementation of a working coordinator–worker architecture for simulated IoT sensor analytics.
+This project was developed to investigate practical distributed systems concepts through the implementation and empirical evaluation of a coordinator–worker architecture, with particular emphasis on scalability, reliability and the relationship between parallel execution and coordination overhead.
