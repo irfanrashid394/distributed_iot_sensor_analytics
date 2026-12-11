@@ -1,0 +1,11 @@
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1
+
+WORKDIR /docker_distributed_project
+
+COPY coordinator.py .
+
+EXPOSE 5000 8000
+
+ENTRYPOINT ["python", "coordinator.py"]
