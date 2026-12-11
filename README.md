@@ -320,3 +320,30 @@ Keep the dashboard closed during controlled performance benchmarks to avoid intr
 ## Purpose
 
 This project was developed to investigate practical distributed systems concepts through the implementation and empirical evaluation of a coordinator–worker architecture, with particular emphasis on scalability, reliability and the relationship between parallel execution and coordination overhead.
+
+## Docker Implementation
+
+The distributed analytics system was containerized using Docker to enable reproducible deployment and isolated execution of its components.
+
+- Built four Docker images for the coordinator, worker, sensor simulator and Streamlit dashboard.
+- Deployed five containers, with two workers instantiated from the same image.
+- Configured a user-defined bridge network with DNS-based service discovery.
+- Externalized service addresses, worker identities and storage paths using environment variables.
+- Implemented persistent storage using a shared named volume, with read-only access for the dashboard.
+- Published the dashboard port for host-side access while keeping internal services within the Docker network.
+- Verified inter-container communication, distributed task execution and dashboard accessibility.
+
+### Containerized Benchmark
+
+| Metric | Result |
+|---|---:|
+| Workers | 2 |
+| Tasks completed | 20 |
+| Execution time | 10.104 s |
+| Throughput | 1.979 tasks/s |
+| Average task duration | 1.0063 s |
+| Tasks per worker | 10 |
+
+The benchmark uses a controlled synthetic workload with artificial processing delays.
+
+For detailed configuration and deployment instructions, refer to [Docker Implementation](Docker_Implementation.pdf).
